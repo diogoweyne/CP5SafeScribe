@@ -2,12 +2,11 @@ using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
-using SecureNotes.Data;
-using SecureNotes.Services;
+using SafeScribe.Data;
+using SafeScribe.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Configuração dos Controllers e Swagger
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 
@@ -15,14 +14,14 @@ builder.Services.AddSwaggerGen(options =>
 {
     options.SwaggerDoc("v1", new Microsoft.OpenApi.Models.OpenApiInfo
     {
-        Title = "SecureNotes API",
+        Title = "SafeScribe API",
         Version = "v1",
-        Description = "API para gestão segura de notas com autenticação e autorização via JWT"
+        Description = "API de gestão de notas com autenticação JWT"
     });
 
     options.AddSecurityDefinition("Bearer", new Microsoft.OpenApi.Models.OpenApiSecurityScheme
     {
-        Description = "Autenticação JWT no formato: 'Bearer {token}'",
+        Description = "JWT Authorization header usando o esquema Bearer. Exemplo: \"Bearer {token}\"",
         Name = "Authorization",
         In = Microsoft.OpenApi.Models.ParameterLocation.Header,
         Type = Microsoft.OpenApi.Models.SecuritySchemeType.ApiKey,
@@ -40,45 +39,41 @@ builder.Services.AddSwaggerGen(options =>
                     Id = "Bearer"
                 }
             },
-            Array.Empty<string>()
+            new string[] {}
         }
     });
 });
 
-// Banco de dados em memória (pode substituir depois por Oracle, SQL Server etc.)
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseInMemoryDatabase("SecureNotesDb"));
+    options.UseInMemoryDatabase("SafeScribeDb"));
+builder.Services.AddScoped<ITokenService, TokenService>();
 
-// Serviços de autenticação e blacklist
-builder.Services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
-builder.Services.AddSingleton<IRevokedTokenRegistry, RevokedTokenRegistryMemory>();
+builder.Services.AddSingleton<ITokenBlacklistService, InMemoryTokenBlacklistService>();
 
-// Configuração JWT
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
         options.TokenValidationParameters = new TokenValidationParameters
         {
+            // Garante que apenas tokens criados pelo nosso sistema sejam aceites
             ValidateIssuer = true,
             ValidIssuer = builder.Configuration["Jwt:Issuer"],
 
+            // Impede que tokens criados para outras aplicações sejam utilizados aqui
             ValidateAudience = true,
             ValidAudience = builder.Configuration["Jwt:Audience"],
 
+            // Garante que tokens expirados não sejam aceites
             ValidateLifetime = true,
 
+            // Confirma que o token não foi adulterado após ser criado
             ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(
-                Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"]!)
-            )
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"]!))
         };
     });
 
 builder.Services.AddAuthorization();
-
 var app = builder.Build();
-
-// Swagger apenas em desenvolvimento
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -86,10 +81,8 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
-
 app.UseAuthentication();
 app.UseAuthorization();
-
 app.MapControllers();
 
 app.Run();
